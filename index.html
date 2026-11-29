@@ -32,6 +32,16 @@
 #readyCountdown{position:absolute;inset:12px 0;display:grid;place-items:center;pointer-events:none;z-index:1}
 #readyCountdown[hidden]{display:none!important}
 #readyCountdown span{display:grid;place-items:center;width:clamp(92px,28vw,154px);aspect-ratio:1;border-radius:50%;background:#243b6b;color:#fff;font-size:clamp(64px,18vw,110px);font-weight:900;line-height:1;box-shadow:0 4px 18px #17243a30;font-variant-numeric:tabular-nums}
+/* Review preserves the selected sequence and reveals the correct sequence separately. */
+.cell.chosen{background:#2563eb;color:#fff;border-color:#1748bc}
+.cell.correct{background:#15803d;color:#fff;border-color:#166534}
+#answerReview[hidden],#selectionLabel[hidden]{display:none!important}
+#answerReview{margin:18px 0 12px;padding-top:16px;border-top:1px solid #dbe4ef}
+.review-label{font-size:21px;font-weight:800;margin:8px 0;text-align:center;word-break:keep-all}
+#selectionLabel{color:#1748bc}
+#answerReview .review-label{color:#166534}
+#correctBoard{display:grid;gap:clamp(3px,1vw,7px);margin:12px auto;max-width:100%}
+#correctBoard .cell{display:grid;place-items:center;cursor:default}
 </style>
 </head>
 <body><main>
@@ -62,8 +72,13 @@
 <section class="panel game" aria-label="게임 화면">
 <p id="playInfo"></p>
 <h2 id="status" role="status" aria-live="polite"></h2>
+<h3 id="selectionLabel" class="review-label" hidden>내가 선택한 순서 (파란색)</h3>
 <div class="board-wrap"><div id="board" role="group" aria-label="기억할 블록"></div><div id="readyCountdown" hidden aria-hidden="true"><span id="readyNumber"></span></div></div>
 <p id="result" aria-live="polite"></p>
+<section id="answerReview" hidden aria-labelledby="answerLabel">
+<h3 id="answerLabel" class="review-label">정답 순서 (초록색)</h3>
+<div id="correctBoard" role="group" aria-label="정답 순서"></div>
+</section>
 <div class="actions"><button type="button" class="action" id="start">게임 시작</button><button type="button" class="action" id="reset">중단 및 초기화</button><button type="button" class="action" id="changeSettings">게임 설정 변경</button></div>
 </section>
 <p class="note">별도 로그인 및 기록 저장 없음</p>
@@ -81,10 +96,11 @@ function val(id,min,max,integer=false){const el=$(id);let x=el.value===''?Number
 function cfg(){const c=val('c',2,10,true),r=val('r',2,10,true);$('n').max=c*r;return [c,r,val('n',1,c*r,true),val('on',.5,30),val('off',0,30),val('limit',0,600,true)]}
 function normalize(){const s=cfg();ids.forEach((k,i)=>$(k).value=s[i]);return s}
 function stop(){$('readyCountdown').hidden=true;$('readyNumber').textContent='';version++;timers.forEach(clearTimeout);timers=[];phase='idle';ids.forEach(id=>$(id).disabled=false);$('start').disabled=false;cells.forEach(b=>b.disabled=true)}
-function build(){const [c,r,n,on,off]=cfg();const board=$('board');board.style.gridTemplateColumns=`repeat(${c},minmax(0,1fr))`;board.style.width=`min(100%, ${Math.min(560, c*90)}px)`;board.replaceChildren();cells=Array.from({length:c*r},(_,i)=>{const b=document.createElement('button');b.type='button';b.className='cell';b.disabled=true;b.setAttribute('aria-label',`${Math.floor(i/c)+1}행 ${i%c+1}열`);b.onclick=()=>pick(i);board.append(b);return b});updateInfo()}
+function clearReview(){ $('selectionLabel').hidden=true; $('answerReview').hidden=true; $('correctBoard').replaceChildren(); }
+function build(){clearReview();const [c,r,n,on,off]=cfg();const board=$('board');board.style.gridTemplateColumns=`repeat(${c},minmax(0,1fr))`;board.style.width=`min(100%, ${Math.min(560, c*90)}px)`;board.replaceChildren();cells=Array.from({length:c*r},(_,i)=>{const b=document.createElement('button');b.type='button';b.className='cell';b.disabled=true;b.setAttribute('aria-label',`${Math.floor(i/c)+1}행 ${i%c+1}열`);b.onclick=()=>pick(i);board.append(b);return b});updateInfo()}
 function reset(){stop();build();seq=[];answers=[];$('status').textContent='게임을 시작해 주세요';$('result').textContent='';$('start').textContent='게임 시작'}
 function updateInfo(){const [c,r,n,on,off,limit]=cfg();$('info').textContent=`${c} × ${r} · 출제 ${n}개 · 총 제시 시간 ${+(n*on+(n-1)*off).toFixed(2)}초`;$('playInfo').textContent=`${c} × ${r} · ${n}개 기억 · ${limit?`제한 ${limit}초`:'시간 무제한'}`}
-function navigate(next){stop();screen=next;for(const name of ['home','settings','play'])$(name+'Screen').hidden=name!==next;if(next==='play'){normalize();reset()}else{updateInfo();seq=[];answers=[]}window.scrollTo(0,0)}
+function navigate(next){stop();clearReview();screen=next;for(const name of ['home','settings','play'])$(name+'Screen').hidden=name!==next;if(next==='play'){normalize();reset()}else{updateInfo();seq=[];answers=[]}window.scrollTo(0,0)}
 ids.forEach(id=>{$(id).addEventListener('input',updateInfo);$(id).addEventListener('change',()=>{normalize();updateInfo()})});
 $('homePlay').onclick=()=>navigate('settings');
 $('settingsPlay').onclick=()=>navigate('play');
@@ -109,7 +125,31 @@ $('start').onclick=()=>{if(screen!=='play')return;stop();const [c,r,n,on,off,lim
 };
 function tick(){if(phase!=='answer')return;const left=Math.max(0,Math.ceil((deadline-performance.now())/1000));$('status').textContent=`순서대로 선택하세요 · ${left}초`;if(!left)finish(true);else later(tick,100)}
 function pick(i){if(phase!=='answer'||answers.includes(i))return;if(deadline&&performance.now()>=deadline){finish(true);return}answers.push(i);cells[i].classList.add('chosen');cells[i].textContent=answers.length;cells[i].disabled=true;$('result').textContent=`${answers.length} / ${seq.length}`;if(answers.length===seq.length)finish(false)}
-function finish(timeout){const correct=seq.filter((v,i)=>answers[i]===v).length,ok=!timeout&&correct===seq.length;const elapsed=Math.max(0,(performance.now()-answerStarted)/1000);stop();phase='done';$('status').textContent=ok?'정답입니다!':timeout?'시간 초과':'오답입니다';$('result').textContent=`순서 일치 ${correct}/${seq.length} · 응답 시간 ${elapsed.toFixed(1)}초\n정답 순서는 게임판에 표시됩니다.`;cells.forEach(b=>{b.disabled=true;b.textContent='';b.className='cell'});seq.forEach((v,i)=>{cells[v].textContent=i+1;cells[v].classList.add(ok?'correct':'reveal')});$('start').textContent='다시 시작'}
+function finish(timeout){
+  const correct=seq.filter((v,i)=>answers[i]===v).length,ok=!timeout&&correct===seq.length;
+  const elapsed=Math.max(0,(performance.now()-answerStarted)/1000);
+  stop();phase='done';
+  $('status').textContent=ok?'정답입니다!':timeout?'시간 초과':'오답입니다';
+  $('selectionLabel').hidden=false;
+  $('result').textContent=`순서 일치 ${correct}/${seq.length} · 응답 시간 ${elapsed.toFixed(1)}초\n${ok?'내가 선택한 순서가 모두 정답입니다.':'파란색 선택 순서와 아래 초록색 정답 순서를 비교해 보세요.'}`;
+  cells.forEach(b=>{b.disabled=true;b.textContent='';b.className='cell'});
+  answers.forEach((v,i)=>{cells[v].textContent=i+1;cells[v].classList.add('chosen')});
+  if(!ok){
+    const [c,r]=cfg(), board=$('correctBoard');
+    board.style.gridTemplateColumns=$('board').style.gridTemplateColumns;
+    board.style.width=$('board').style.width;
+    board.replaceChildren();
+    for(let i=0;i<c*r;i++){
+      const tile=document.createElement('div'),order=seq.indexOf(i);
+      tile.className='cell'+(order>=0?' correct':'');
+      tile.setAttribute('aria-label',`${Math.floor(i/c)+1}행 ${i%c+1}열${order>=0?`, 정답 ${order+1}번째`: ', 빈칸'}`);
+      if(order>=0)tile.textContent=order+1;
+      board.append(tile);
+    }
+    $('answerReview').hidden=false;
+  }
+  $('start').textContent='다시 시작';
+}
 updateInfo();
 navigate('home');
 </script></body></html>
